@@ -17,6 +17,6 @@
     "mcp:validate": "node scripts/publish-mcp.mjs --dry-run"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22 <25"
   }
 }
