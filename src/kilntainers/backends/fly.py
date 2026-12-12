@@ -148,6 +148,10 @@ class FlyBackend(Backend):
 
     def _fly_env(self) -> dict[str, str]:
         env = os.environ.copy()
+        # MCP calls must not replace their executable during a timed operation.
+        # FLY_UPDATE_CHECK takes precedence over FLY_NO_UPDATE_CHECK in flyctl.
+        env.pop("FLY_UPDATE_CHECK", None)
+        env["FLY_NO_UPDATE_CHECK"] = "1"
         if self._config.token:
             env["FLY_API_TOKEN"] = self._config.token
         return env
@@ -159,20 +163,28 @@ class FlyBackend(Backend):
         timeout: float = 60,
     ) -> tuple[int, bytes, bytes]:
         """Run flyctl without putting the API token in the process arguments."""
-        cmd = [self._fly_cli, *args]
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=self._fly_env(),
-            )
-        except FileNotFoundError:
-            raise BackendError(
-                f"Fly CLI '{self._fly_cli}' was not found. Install flyctl or pass "
-                "--fly-cli."
-            )
+        for attempt in range(2):
+            cmd = [self._fly_cli, *args]
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    env=self._fly_env(),
+                )
+                break
+            except FileNotFoundError as error:
+                if attempt:
+                    raise BackendError(
+                        f"Fly CLI '{self._fly_cli}' was not found after recovery. "
+                        "Install flyctl or pass --fly-cli."
+                    ) from error
+                # An external updater may have removed the cached executable.
+                # Retry only a failed launch, never an executed Fly operation.
+                self._fly_cli = await asyncio.to_thread(
+                    ensure_flyctl, self._config.fly_cli
+                )
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError:

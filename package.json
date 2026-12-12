@@ -5,6 +5,7 @@
   "description": "Release tooling for the mcp-sandbox-computer-vm-for-ai Python package",
   "type": "module",
   "scripts": {
+    "test": "uv run python -m pytest",
     "sync-version": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "version": "node scripts/sync-version.mjs && git add pyproject.toml uv.lock server.json src/kilntainers/__init__.py",

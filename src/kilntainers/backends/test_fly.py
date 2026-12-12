@@ -1,7 +1,9 @@
 """Unit tests for the Fly Machines backend (no Fly account required)."""
 
 import json
+import os
 import shlex
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -274,3 +276,70 @@ async def test_validate_reports_a_named_app_without_access(monkeypatch) -> None:
     monkeypatch.setattr(backend, "_run_fly", fake_run)
     with pytest.raises(BackendError, match="not visible to the current account"):
         await backend.validate()
+
+
+def test_fly_environment_disables_updates_only_in_child(monkeypatch) -> None:
+    monkeypatch.setenv("FLY_UPDATE_CHECK", "1")
+    monkeypatch.setenv("FLY_NO_UPDATE_CHECK", "0")
+    monkeypatch.setenv("FLY_API_TOKEN", "inherited-token")
+    backend = FlyBackend(FlyBackendConfig(token="configured-token"))
+
+    env = backend._fly_env()
+
+    assert env["FLY_NO_UPDATE_CHECK"] == "1"
+    assert "FLY_UPDATE_CHECK" not in env
+    assert env["FLY_API_TOKEN"] == "configured-token"
+    assert os.environ["FLY_NO_UPDATE_CHECK"] == "0"
+    assert os.environ["FLY_UPDATE_CHECK"] == "1"
+    assert os.environ["FLY_API_TOKEN"] == "inherited-token"
+
+
+@pytest.mark.asyncio
+async def test_missing_cached_executable_is_resolved_before_retry(monkeypatch) -> None:
+    backend = FlyBackend(FlyBackendConfig())
+    backend._fly_cli = "/old/flyctl"
+    resolved_commands = []
+
+    def resolve(command):
+        resolved_commands.append(command)
+        return "/repaired/flyctl"
+
+    process = AsyncMock(returncode=0)
+    process.communicate.return_value = (b"created", b"")
+    launch = AsyncMock(side_effect=[FileNotFoundError(), process])
+    monkeypatch.setattr("kilntainers.backends.fly.ensure_flyctl", resolve)
+    monkeypatch.setattr("kilntainers.backends.fly.asyncio.create_subprocess_exec", launch)
+
+    assert await backend._run_fly("machine", "run") == (0, b"created", b"")
+    assert resolved_commands == ["fly"]
+    assert launch.call_args_list[0].args == ("/old/flyctl", "machine", "run")
+    assert launch.call_args_list[1].args == ("/repaired/flyctl", "machine", "run")
+    assert backend._fly_cli == "/repaired/flyctl"
+    process.communicate.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_missing_executable_retries_only_once(monkeypatch) -> None:
+    backend = FlyBackend(FlyBackendConfig())
+    launch = AsyncMock(side_effect=FileNotFoundError())
+    monkeypatch.setattr(
+        "kilntainers.backends.fly.ensure_flyctl", lambda command: "/missing/flyctl"
+    )
+    monkeypatch.setattr("kilntainers.backends.fly.asyncio.create_subprocess_exec", launch)
+
+    with pytest.raises(BackendError, match=r"/missing/flyctl.*was not found"):
+        await backend._run_fly("machine", "run")
+    assert launch.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_fly_command_is_not_retried(monkeypatch) -> None:
+    backend = FlyBackend(FlyBackendConfig())
+    process = AsyncMock(returncode=1)
+    process.communicate.return_value = (b"", b"server rejected request")
+    launch = AsyncMock(return_value=process)
+    monkeypatch.setattr("kilntainers.backends.fly.asyncio.create_subprocess_exec", launch)
+
+    with pytest.raises(BackendError, match="server rejected request"):
+        await backend._run_fly("machine", "run")
+    launch.assert_awaited_once()

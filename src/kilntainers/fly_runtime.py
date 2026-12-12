@@ -170,19 +170,28 @@ def install_flyctl() -> Path:
 
 def ensure_flyctl(command: str = "fly") -> str:
     """Return a usable flyctl path, installing it automatically when absent."""
+    installed = _installed_flyctl()
     resolved = shutil.which(command)
-    if resolved:
-        return resolved
-
-    direct = Path(command).expanduser()
+    direct = Path(resolved or command).expanduser()
+    # An interrupted Windows updater can leave the launcher behind after
+    # renaming flyctl.exe. Only bypass launchers in our managed install directory;
+    # custom wrappers elsewhere must keep their configured behavior.
+    managed_shim = (
+        platform.system() == "Windows"
+        and direct.name.casefold() in {"fly.cmd", "fly.bat", "flyctl.cmd", "flyctl.bat"}
+        and direct.resolve().parent == installed.resolve().parent
+    )
+    if managed_shim:
+        direct = installed
     if direct.is_file():
         return str(direct.resolve())
 
-    installed = _installed_flyctl()
     if installed.is_file():
         return str(installed)
 
-    if Path(command).name.casefold() not in {"fly", "flyctl", "fly.exe", "flyctl.exe"}:
+    if not managed_shim and Path(command).name.casefold() not in {
+        "fly", "flyctl", "fly.exe", "flyctl.exe"
+    }:
         raise BackendError(
             f"Fly CLI {command!r} was not found. Correct --fly-cli or remove it "
             "to enable automatic installation."

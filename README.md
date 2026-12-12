@@ -161,6 +161,8 @@ On first use the backend:
 - creates a generated Fly App once and remembers it in `~/.mcp-sandbox-computer-vm-for-ai/fly.json`;
 - lets Fly choose the region and uses one shared CPU with 512 MB by default.
 
+On Windows, launchers in `~/.fly/bin` (or `FLYCTL_INSTALL/bin`) resolve directly to `flyctl.exe`. If an interrupted update removed that executable, the backend reinstalls it unless `AUTO_INSTALL_FLYCTL=false`. A missing executable is also recovered if it disappears while the backend is running. Fly's update checks are disabled for MCP subprocesses; your shell environment and Fly settings are unchanged.
+
 Authentication is the only unavoidable account step. On a genuinely fresh machine, start the MCP once so it installs flyctl, then run the exact `flyctl auth login` command shown by its error and restart the MCP client. CI can set `FLY_API_TOKEN` instead. `FLY_ORG`, `FLY_APP_NAME`, `FLY_REGION`, and the `--fly-*` flags remain optional overrides.
 
 This repository's [`.mcp.json`](.mcp.json) is ready for Fly mode and runs the local checkout with lifecycle tools enabled. For a client outside the checkout, use this equivalent configuration:
