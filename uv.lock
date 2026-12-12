@@ -783,7 +783,7 @@ wheels = [
 
 [[package]]
 name = "mcp-sandbox-computer-vm-for-ai"
-version = "0.2.3"
+version = "0.2.4"
 source = { editable = "." }
 dependencies = [
     { name = "e2b" },
