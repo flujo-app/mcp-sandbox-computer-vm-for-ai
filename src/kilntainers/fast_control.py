@@ -33,7 +33,9 @@ def control_http_url_from_desktop_url(desktop_url: str) -> str:
     return urlunsplit((scheme, parts.netloc, new_path, "", ""))
 
 
-def _http_post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+def _http_post_json(
+    url: str, payload: dict[str, Any], timeout: float
+) -> dict[str, Any]:
     parts = urlsplit(url)
     host = parts.hostname or "127.0.0.1"
     is_tls = parts.scheme == "https"
@@ -143,5 +145,7 @@ async def fast_desktop_action(
         )
     parsed = json.loads(result.stdout)
     if not isinstance(parsed, dict) or parsed.get("error"):
-        raise FastControlError(str(parsed.get("error") if isinstance(parsed, dict) else "Invalid JSON"))
+        raise FastControlError(
+            str(parsed.get("error") if isinstance(parsed, dict) else "Invalid JSON")
+        )
     return parsed
